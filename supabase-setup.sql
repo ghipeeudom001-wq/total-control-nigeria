@@ -19,3 +19,11 @@ drop policy if exists "admin writes activity" on public.admin_activity;create po
 grant usage on schema public to anon,authenticated;grant insert on public.page_views,public.project_enquiries to anon,authenticated;grant select,insert,update,delete on public.admin_users to authenticated;grant select on public.page_views,public.project_enquiries,public.admin_activity to authenticated;grant update on public.project_enquiries to authenticated;grant insert on public.admin_activity to authenticated;grant usage,select on all sequences in schema public to anon,authenticated;
 -- Bootstrap the first owner. Replace with the real email before running.
 insert into public.admin_users(email,role,active) values('REPLACE-WITH-OWNER-EMAIL@example.com','owner',true) on conflict(email) do update set role='owner',active=true;
+
+-- Role-aware write permissions: viewers can read dashboards but cannot edit enquiries.
+create or replace function public.is_company_editor()
+returns boolean language sql stable security definer set search_path=public
+as $$ select exists(select 1 from public.admin_users a where a.email=lower(coalesce(auth.jwt()->>'email','')) and a.active=true and a.role in ('owner','admin')); $$;
+drop policy if exists "admin updates enquiries" on public.project_enquiries;
+create policy "editors update enquiries" on public.project_enquiries for update to authenticated
+using(public.is_company_editor()) with check(public.is_company_editor());
