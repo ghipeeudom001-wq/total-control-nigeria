@@ -69,7 +69,7 @@ function changeAdminPassword(token, currentPassword, newPassword) {
   setPassword_(newPassword);
   const version=String(Number(props.getProperty('TC_PASSWORD_VERSION')||'1')+1);
   props.setProperty('TC_PASSWORD_VERSION',version);
-  CacheService.getScriptCache().removeAll([]); // Existing sessions are rejected by the version check below.
+  // Password-version check invalidates all existing sessions.
   audit_(s.email,'Changed admin password',{});
   return 'Admin password changed. Sign in again with the new password.';
 }
