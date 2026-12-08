@@ -1,50 +1,35 @@
-# Total Control Nigeria Limited — Google Apps Script setup
+# Total Control Nigeria Limited — Apps Script installation
 
-The public website and password-protected admin dashboard run together in one Apps Script HTML file named **index**. The backend is **Code.gs**. The Google Sheets database is created automatically.
+The website now has two separate access areas:
+- **Client accounts:** anyone can register with their name, email, phone and a password, sign in later, submit project enquiries and view the status of their own enquiries.
+- **Administration:** a separate private area protected by one administrator password. The admin can see registered accounts, enquiries, website visits, activity records, update public contact details and change the admin password.
 
 ## 1. Create the Apps Script project
-1. Open https://script.google.com/ in your Google account.
-2. Create a new project.
-3. Replace the contents of **Code.gs** with the complete repository version.
-4. Add an HTML file using the **+** button. Name it exactly **index** (do not type .html), then paste the complete repository version of **index.html**.
+1. Open https://script.google.com/ and create a project.
+2. Replace the contents of **Code.gs** with the latest repository file.
+3. Add an HTML file named exactly **index** (without typing .html) and paste the latest repository `index.html`.
 
-## 2. Initialise the database and admin password
-In Code.gs, use the function selector to run this setup function once. Replace both examples with your own details:
+## 2. Initialise the database
+Run this once from the Apps Script function selector, replacing both example values:
 
-`setupSystem("owner@example.com", "A-long-unique-password-here")`
+`setupSystem("owner@example.com", "A-long-private-admin-password")`
 
-- The first value is the owner/contact identity used in the admin activity log. It is **not** a public contact email.
-- The second value is the private admin password. Use at least 10 characters; a longer unique passphrase is recommended.
-- Run the function from the Apps Script editor and approve the requested Google permissions.
-- The script creates the Google Sheets database automatically.
-- The initial password is stored as a salted hash in Script Properties, not as readable text.
+Use a valid owner email and an admin password of at least 12 characters. The spreadsheet database and required tabs are created automatically. The owner email is used for admin activity records; it is not a public contact email.
 
-If the database was already initialised with the earlier email-code version, run this updated setup function once with your chosen password. It will configure the password if one has not yet been set.
+## 3. Deploy
+1. Select **Deploy → New deployment → Web app**.
+2. Set **Execute as: Me**.
+3. Set **Who has access: Anyone**.
+4. Deploy and open the URL ending in `/exec`.
 
-## 3. Deploy the website
-1. Select **Deploy → New deployment**.
-2. Choose **Web app**.
-3. Execute as: **Me**.
-4. Who has access: **Anyone**.
-5. Deploy and approve permissions.
-6. Open the Web app URL ending in **/exec**. This is the public website. The admin portal is linked in the website footer.
+For an existing deployment, choose **Deploy → Manage deployments → Edit**, select **New version**, and deploy. Open the same /exec address after updating.
 
-If you already deployed an earlier version, use **Deploy → Manage deployments → Edit**, select **New version**, and deploy the update. Keep the same deployment URL.
+## 4. Use the website
+- Visitors select **Create account** to register, or **Client account** to sign in.
+- Signed-in clients can submit enquiries and view their own enquiry history/status.
+- The **Administration** link is in the footer. Only the administrator password opens it.
+- Admin sections include dashboard, client accounts, enquiries, website activity, activity centre, public contact/social details, and password changes.
+- Admin can publish up to four email addresses, telephone, WhatsApp, Facebook, Instagram, LinkedIn, YouTube and office address.
 
-## 4. Configure the four public contact emails
-1. Open the Admin portal from the website footer.
-2. Sign in with the admin password you configured in step 2.
-3. Open **Public contact emails**.
-4. Enter up to four company email addresses and save.
-
-These addresses appear publicly in the Contact section as clickable email links. They are separate from the admin password and are not used to sign in.
-
-## 5. Change the admin password
-In the admin dashboard, open **Password & security**, enter the current password, then enter and confirm the new password. Changing it invalidates existing sessions, so sign in again with the new password.
-
-## Notes
-- The page-view and enquiry endpoint is automatically set to the deployed Apps Script URL; no URL needs to be pasted into index.html.
-- Admin data and actions are checked by server-side password sessions. Do not share the admin password publicly.
-- Visitor analytics track activity on this website only. Unique browser counts are approximate.
-- The old standalone Admin.html file is no longer required by this deployment.
-- Company contact details, CAC information, management biographies and verified project records still need to be supplied and approved before publication.
+## Important
+Client passwords are stored as salted hashes, not plain text. Admin access is separate from customer login. Website visit tracking measures activity on this website only. Review and publish only company contact information and project claims that have been verified.
