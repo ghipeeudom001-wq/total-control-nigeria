@@ -31,8 +31,10 @@ function setupSystem(ownerEmail) {
 }
 
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Admin')
-    .setTitle(APP.TITLE)
+  const page = HtmlService.createTemplateFromFile('index');
+  page.GAS_URL = ScriptApp.getService().getUrl();
+  return page.evaluate()
+    .setTitle('Total Control Nigeria Limited | Engineering & Project Delivery')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
