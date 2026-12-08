@@ -75,22 +75,20 @@
 <footer class="footer"><div class="wrap"><div class="footer-grid"><div><a class="brand" href="#home"><div class="brandmark">TC</div><div class="brandname">TOTAL CONTROL<span style="color:#aebfb3">NIGERIA LIMITED</span></div></a><p>Building with Purpose. Delivering with Control. Engineering, project coordination and specialist solutions for the built environment.</p></div><div><h4>Explore</h4><div class="footer-links"><a href="#about">Company</a><a href="#services">Capabilities</a><a href="#sectors">Sectors</a><a href="#experience">Experience</a></div></div><div><h4>Specialist areas</h4><div class="footer-links"><a href="#flooring">Epoxy flooring</a><a href="#quality">Quality & safety</a><a href="#resources">Technical resources</a><a href="#contact">Project enquiries</a></div></div><div><h4>Company information</h4><div class="footer-links"><a href="#contact">Contact</a><a href="#contact">Request a consultation</a><a href="#resources">Resource centre</a><a href="admin.html">Admin portal</a></div></div></div><div class="copyright"><span>© <span id="year"></span> Total Control Nigeria Limited. All rights reserved.</span><span>Building with Purpose. Delivering with Control.</span></div></div></footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
-const SUPABASE_URL="YOUR_SUPABASE_PROJECT_URL";
-const SUPABASE_ANON_KEY="YOUR_SUPABASE_PUBLISHABLE_ANON_KEY";
-let db=null;
+const GAS_WEB_APP_URL="PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
 const menuBtn=document.getElementById('menuBtn'),mobilePanel=document.getElementById('mobilePanel');
 menuBtn.addEventListener('click',()=>{const open=mobilePanel.classList.toggle('open');menuBtn.setAttribute('aria-expanded',String(open));menuBtn.textContent=open?'×':'☰'});
 mobilePanel.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{mobilePanel.classList.remove('open');menuBtn.setAttribute('aria-expanded','false');menuBtn.textContent='☰'}));
 document.getElementById('year').textContent=new Date().getFullYear();
-function visitorId(){try{let id=localStorage.getItem('tc_visitor_id');if(!id){id=crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();localStorage.setItem('tc_visitor_id',id)}return id}catch(e){return null}}
-if(window.supabase&&!SUPABASE_URL.startsWith("YOUR_")){db=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);db.from('page_views').insert({visitor_id:visitorId(),path:location.pathname,referrer:document.referrer||null}).then(()=>{});}
-document.getElementById('enquiryForm').addEventListener('submit',async e=>{
- e.preventDefault();const form=e.currentTarget,d=new FormData(form);
- const payload={name:String(d.get('name')).trim(),organisation:String(d.get('organisation')||'').trim(),email:String(d.get('email')).trim(),phone:String(d.get('phone')||'').trim(),service:String(d.get('service')||''),message:String(d.get('message')).trim()};
- const t=document.getElementById('toast');
- if(!db){t.textContent='Online enquiry storage is not connected yet. The company database setup is still required.'}
- else{const {error}=await db.from('project_enquiries').insert(payload);if(error){t.textContent='We could not submit your enquiry. Please try again later.'}else{t.textContent='Your project enquiry has been received. Thank you.';form.reset()}}
- t.classList.add('show');setTimeout(()=>t.classList.remove('show'),5000);
+function visitorId(){try{let id=localStorage.getItem('tc_visitor_id');if(!id){id=crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();localStorage.setItem('tc_visitor_id',id)}return id}catch(e){return ''}}
+function sendToGs(data){if(!GAS_WEB_APP_URL.startsWith('https://script.google.com/'))return;const body=new URLSearchParams(data);fetch(GAS_WEB_APP_URL,{method:'POST',mode:'no-cors',body:body,keepalive:true}).catch(()=>{});}
+sendToGs({action:'visit',visitorId:visitorId(),page:location.pathname,referrer:document.referrer||''});
+document.getElementById('enquiryForm').addEventListener('submit',e=>{
+ e.preventDefault();const form=e.currentTarget,d=new FormData(form),payload={action:'enquiry',name:String(d.get('name')||'').trim(),organisation:String(d.get('organisation')||'').trim(),email:String(d.get('email')||'').trim(),phone:String(d.get('phone')||'').trim(),service:String(d.get('service')||''),message:String(d.get('message')||'').trim()};
+ const toast=document.getElementById('toast');
+ if(!GAS_WEB_APP_URL.startsWith('https://script.google.com/')){toast.textContent='The enquiry service is being connected. Please try again later.'}
+ else{sendToGs(payload);toast.textContent='Thank you. Your enquiry has been sent.';form.reset()}
+ toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),5000);
 });
 </script>
 </body>
