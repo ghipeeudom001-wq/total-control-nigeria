@@ -89,7 +89,8 @@ function verifyLogin(email, code) {
 function getDashboard(token) {
   const session = requireSession_(token);
   const ss = database_();
-  const enquiries = readRows_(ss.getSheetByName('Enquiries')).reverse().slice(0,250);
+  const enquirySheet = ss.getSheetByName('Enquiries');
+  const enquiries = readRows_(enquirySheet).map((r,i)=>({rowNumber:i+2,row:r})).reverse().slice(0,250);
   const visits = readRows_(ss.getSheetByName('Visits')).reverse().slice(0,500);
   const admins = readRows_(ss.getSheetByName('Admins'));
   const activity = readRows_(ss.getSheetByName('Activity')).reverse().slice(0,200);
@@ -106,7 +107,7 @@ function getDashboard(token) {
       week:recentVisits.filter(r=>new Date(r[0]).getTime()>=week).length,
       unique:new Set(recentVisits.map(r=>String(r[1])).filter(Boolean)).size
     },
-    enquiries:enquiries.slice(0,100).map(r=>({date:dateText_(r[0]),name:r[1],organisation:r[2],email:r[3],phone:r[4],service:r[5],message:r[6],status:r[7]})),
+    enquiries:enquiries.slice(0,100).map(o=>({rowNumber:o.rowNumber,date:dateText_(o.row[0]),name:o.row[1],organisation:o.row[2],email:o.row[3],phone:o.row[4],service:o.row[5],message:o.row[6],status:o.row[7]})),
     visits:recentVisits.slice(0,100).map(r=>({date:dateText_(r[0]),visitor:r[1],page:r[2],referrer:r[3]})),
     admins:admins.map(r=>({email:r[0],role:r[1],active:String(r[2]).toLowerCase()==='true',added:dateText_(r[3])})),
     activity:activity.map(r=>({date:dateText_(r[0]),email:r[1],action:r[2],details:r[3]}))
