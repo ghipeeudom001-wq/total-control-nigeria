@@ -31,7 +31,7 @@ $('visitTable').innerHTML=table(['Time','Page','Referrer','Visitor'],DATA.visits
 $('teamTable').innerHTML=table(['Email','Role','Status','Added',''],DATA.admins.map(x=>'<tr><td>'+esc(x.email)+'</td><td>'+esc(x.role)+'</td><td>'+ (x.active?'Active':'Disabled')+'</td><td>'+esc(x.added)+'</td><td>'+(ROLE==='Owner'&&x.email!==EMAIL?'<button class="btn danger" data-admin="'+esc(x.email)+'" data-active="'+x.active+'">'+(x.active?'Disable':'Enable')+'</button>':'')+'</td></tr>'));
 $('addUser').classList.toggle('hidden',ROLE!=='Owner');
 $('activityTable').innerHTML=table(['Time','Email','Action','Details'],DATA.activity.map(x=>'<tr><td>'+esc(new Date(x.date).toLocaleString())+'</td><td>'+esc(x.email)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.details)+'</td></tr>'));
-document.querySelectorAll('[data-enq]').forEach(b=>b.onclick=async()=>{const x=DATA.enquiries[Number(b.dataset.enq)],s=prompt('Status: New, Contacted, In progress, Closed',x.status);if(!s)return;try{await call('changeEnquiryStatus',TOKEN,Number(b.dataset.enq)+2,s);await load()}catch(e){alert(e.message)}});
+document.querySelectorAll('[data-enq]').forEach(b=>b.onclick=async()=>{const x=DATA.enquiries[Number(b.dataset.enq)],s=prompt('Status: New, Contacted, In progress, Closed',x.status);if(!s)return;try{await call('changeEnquiryStatus',TOKEN,x.rowNumber,s);await load()}catch(e){alert(e.message)}});
 document.querySelectorAll('[data-admin]').forEach(b=>b.onclick=async()=>{try{await call('setAdminActive',TOKEN,b.dataset.admin,b.dataset.active!=='true');await load()}catch(e){alert(e.message)}});
 }
 $('add').onclick=async()=>{try{await call('addAuthorisedEmail',TOKEN,$('newEmail').value,$('newRole').value);$('newEmail').value='';await load()}catch(e){alert(e.message)}};
