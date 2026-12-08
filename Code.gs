@@ -1,46 +1,33 @@
-const APP = {
-  TITLE: 'Total Control Nigeria Limited — Admin',
-  SESSION_HOURS: 6,
-  CODE_MINUTES: 10,
-  MAX_ADMINS: 4
-};
+const APP = { TITLE: 'Total Control Nigeria Limited', SESSION_HOURS: 6, MAX_CONTACT_EMAILS: 4 };
 
-function setupSystem(ownerEmail) {
+function setupSystem(ownerEmail, initialPassword) {
   ownerEmail = String(ownerEmail || '').trim().toLowerCase();
+  initialPassword = String(initialPassword || '');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw new Error('Enter a valid owner email address.');
+  if (initialPassword.length < 10) throw new Error('Choose an admin password with at least 10 characters.');
   const props = PropertiesService.getScriptProperties();
   let id = props.getProperty('TC_DATABASE_ID');
   let ss;
-  if (id) {
-    ss = SpreadsheetApp.openById(id);
-  } else {
-    ss = SpreadsheetApp.create('Total Control Nigeria — Website Database');
-    id = ss.getId();
-    props.setProperty('TC_DATABASE_ID', id);
-  }
-  ensureSheet_(ss, 'Admins', ['Email','Role','Active','Added']);
+  if (id) ss = SpreadsheetApp.openById(id);
+  else { ss = SpreadsheetApp.create('Total Control Nigeria — Website Database'); id = ss.getId(); props.setProperty('TC_DATABASE_ID', id); }
   ensureSheet_(ss, 'Enquiries', ['Received','Name','Organisation','Email','Phone','Service','Message','Status']);
   ensureSheet_(ss, 'Visits', ['Timestamp','Visitor ID','Page','Referrer']);
-  ensureSheet_(ss, 'Activity', ['Timestamp','Email','Action','Details']);
-  const sh = ss.getSheetByName('Admins');
-  const values = sh.getDataRange().getValues();
-  const exists = values.slice(1).some(r => String(r[0]).toLowerCase() === ownerEmail);
-  if (!exists) sh.appendRow([ownerEmail,'Owner',true,new Date()]);
+  ensureSheet_(ss, 'Activity', ['Timestamp','Admin','Action','Details']);
+  if (!props.getProperty('TC_PASSWORD_HASH')) setPassword_(initialPassword);
   props.setProperty('TC_OWNER_EMAIL', ownerEmail);
-  return 'Setup complete. Database spreadsheet created and owner authorised: ' + ownerEmail + '.';
+  if (!props.getProperty('TC_CONTACT_EMAILS')) props.setProperty('TC_CONTACT_EMAILS', '[]');
+  return 'Setup complete. Website database is ready and the admin password has been configured.';
 }
 
 function doGet() {
   const page = HtmlService.createTemplateFromFile('index');
   page.GAS_URL = ScriptApp.getService().getUrl();
-  return page.evaluate()
-    .setTitle('Total Control Nigeria Limited | Engineering & Project Delivery')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  page.CONTACT_EMAILS = JSON.stringify(getContactEmails_());
+  return page.evaluate().setTitle('Total Control Nigeria Limited | Engineering & Project Delivery').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function doPost(e) {
-  const p = (e && e.parameter) || {};
-  const action = String(p.action || '');
+  const p = (e && e.parameter) || {}, action = String(p.action || '');
   try {
     const ss = database_();
     if (action === 'visit') {
@@ -48,161 +35,101 @@ function doPost(e) {
       return ContentService.createTextOutput('ok');
     }
     if (action === 'enquiry') {
-      const name = clean_(p.name,160), email = clean_(p.email,254), message = clean_(p.message,8000);
+      const name=clean_(p.name,160), email=clean_(p.email,254), message=clean_(p.message,8000);
       if (!name || !email || !message) return ContentService.createTextOutput('missing');
       ss.getSheetByName('Enquiries').appendRow([new Date(),name,clean_(p.organisation,200),email,clean_(p.phone,80),clean_(p.service,160),message,'New']);
       return ContentService.createTextOutput('ok');
     }
     return ContentService.createTextOutput('unknown');
-  } catch (err) {
-    console.error(err);
-    return ContentService.createTextOutput('error');
-  }
+  } catch(err) { console.error(err); return ContentService.createTextOutput('error'); }
 }
 
-function requestLoginCode(email) {
-  email = String(email || '').trim().toLowerCase();
-  if (!isAuthorised_(email)) throw new Error('This email is not on the authorised admin list.');
-  const cache = CacheService.getScriptCache();
-  const throttle = 'tc_login_rate_' + email;
-  if (cache.get(throttle)) throw new Error('A code was sent recently. Wait a minute before requesting another.');
-  const code = String(Math.floor(100000 + Math.random() * 900000));
-  cache.put('tc_login_code_' + email, code, APP.CODE_MINUTES * 60);
-  cache.put(throttle, '1', 60);
-  MailApp.sendEmail({to:email,subject:'Your Total Control admin sign-in code',body:'Your one-time admin sign-in code is: ' + code + '\n\nIt expires in 10 minutes. If you did not request it, ignore this email.'});
-  return 'A sign-in code has been sent to ' + email + '.';
-}
-
-function verifyLogin(email, code) {
-  email = String(email || '').trim().toLowerCase();
-  code = String(code || '').trim();
-  const cache = CacheService.getScriptCache();
-  const key = 'tc_login_code_' + email;
-  const expected = cache.get(key);
-  if (!expected || expected !== code) throw new Error('The code is incorrect or expired.');
-  cache.remove(key);
-  if (!isAuthorised_(email)) throw new Error('This email is no longer authorised.');
-  const token = Utilities.getUuid() + Utilities.getUuid();
-  cache.put('tc_session_' + token, JSON.stringify({email:email,expires:Date.now()+APP.SESSION_HOURS*3600000}), APP.SESSION_HOURS*3600);
-  audit_(email,'Successful sign-in',{});
+function loginWithPassword(password) {
+  const props=PropertiesService.getScriptProperties(), salt=props.getProperty('TC_PASSWORD_SALT'), hash=props.getProperty('TC_PASSWORD_HASH');
+  if (!salt || !hash) throw new Error('Admin setup is incomplete. Run setupSystem(ownerEmail, initialPassword) in Apps Script.');
+  const cache=CacheService.getScriptCache(), throttle='tc_password_login_lock';
+  if (cache.get(throttle)) throw new Error('Too many attempts. Wait one minute and try again.');
+  const supplied=hashPassword_(String(password || ''),salt);
+  if (!constantTimeEqual_(supplied,hash)) { cache.put(throttle,'1',60); throw new Error('Incorrect admin password.'); }
+  const email=PropertiesService.getScriptProperties().getProperty('TC_OWNER_EMAIL') || 'Admin';
+  const token=Utilities.getUuid()+Utilities.getUuid();
+  cache.put('tc_session_'+token,JSON.stringify({email:email,expires:Date.now()+APP.SESSION_HOURS*3600000,passwordVersion:props.getProperty('TC_PASSWORD_VERSION')||'1'}),APP.SESSION_HOURS*3600);
+  audit_(email,'Successful password sign-in',{});
   return {token:token,email:email,expiresIn:APP.SESSION_HOURS*3600};
 }
 
+function changeAdminPassword(token, currentPassword, newPassword) {
+  const s=requireSession_(token);
+  const props=PropertiesService.getScriptProperties();
+  const oldHash=hashPassword_(String(currentPassword||''),props.getProperty('TC_PASSWORD_SALT')||'');
+  if (!constantTimeEqual_(oldHash,props.getProperty('TC_PASSWORD_HASH')||'')) throw new Error('Current password is incorrect.');
+  newPassword=String(newPassword||'');
+  if (newPassword.length<10) throw new Error('New password must contain at least 10 characters.');
+  if (newPassword===String(currentPassword||'')) throw new Error('Choose a different password.');
+  setPassword_(newPassword);
+  const version=String(Number(props.getProperty('TC_PASSWORD_VERSION')||'1')+1);
+  props.setProperty('TC_PASSWORD_VERSION',version);
+  CacheService.getScriptCache().removeAll([]); // Existing sessions are rejected by the version check below.
+  audit_(s.email,'Changed admin password',{});
+  return 'Admin password changed. Sign in again with the new password.';
+}
+
 function getDashboard(token) {
-  const session = requireSession_(token);
-  const ss = database_();
-  const enquirySheet = ss.getSheetByName('Enquiries');
-  const enquiries = readRows_(enquirySheet).map((r,i)=>({rowNumber:i+2,row:r})).reverse().slice(0,250);
-  const visits = readRows_(ss.getSheetByName('Visits')).reverse().slice(0,500);
-  const admins = readRows_(ss.getSheetByName('Admins'));
-  const activity = readRows_(ss.getSheetByName('Activity')).reverse().slice(0,200);
-  const now = Date.now(), day = now-86400000, week = now-7*86400000, month = now-30*86400000;
-  const recentVisits = visits.filter(r => new Date(r[0]).getTime() >= month);
-  return {
-    email:session.email, role:getRole_(session.email),
-    counts:{
-      views30:recentVisits.length,
-      enquiries:enquiries.length,
-      admins:admins.filter(r => String(r[2]).toLowerCase() === 'true').length,
-      actions30:activity.filter(r => new Date(r[0]).getTime() >= month).length,
-      today:recentVisits.filter(r=>new Date(r[0]).getTime()>=day).length,
-      week:recentVisits.filter(r=>new Date(r[0]).getTime()>=week).length,
-      unique:new Set(recentVisits.map(r=>String(r[1])).filter(Boolean)).size
-    },
+  const session=requireSession_(token), ss=database_();
+  const enquiries=readRows_(ss.getSheetByName('Enquiries')).map((r,i)=>({rowNumber:i+2,row:r})).reverse().slice(0,250);
+  const visits=readRows_(ss.getSheetByName('Visits')).reverse().slice(0,500);
+  const activity=readRows_(ss.getSheetByName('Activity')).reverse().slice(0,200);
+  const now=Date.now(), day=now-86400000, week=now-7*86400000, month=now-30*86400000;
+  const recent=visits.filter(r=>new Date(r[0]).getTime()>=month);
+  return {email:session.email,counts:{views30:recent.length,enquiries:enquiries.length,actions30:activity.filter(r=>new Date(r[0]).getTime()>=month).length,today:recent.filter(r=>new Date(r[0]).getTime()>=day).length,week:recent.filter(r=>new Date(r[0]).getTime()>=week).length,unique:new Set(recent.map(r=>String(r[1])).filter(Boolean)).size},
     enquiries:enquiries.slice(0,100).map(o=>({rowNumber:o.rowNumber,date:dateText_(o.row[0]),name:o.row[1],organisation:o.row[2],email:o.row[3],phone:o.row[4],service:o.row[5],message:o.row[6],status:o.row[7]})),
-    visits:recentVisits.slice(0,100).map(r=>({date:dateText_(r[0]),visitor:r[1],page:r[2],referrer:r[3]})),
-    admins:admins.map(r=>({email:r[0],role:r[1],active:String(r[2]).toLowerCase()==='true',added:dateText_(r[3])})),
-    activity:activity.map(r=>({date:dateText_(r[0]),email:r[1],action:r[2],details:r[3]}))
-  };
+    visits:recent.slice(0,100).map(r=>({date:dateText_(r[0]),visitor:r[1],page:r[2],referrer:r[3]})),
+    activity:activity.map(r=>({date:dateText_(r[0]),email:r[1],action:r[2],details:r[3]})), contactEmails:getContactEmails_()};
 }
 
-function changeEnquiryStatus(token, rowNumber, status) {
-  const s = requireSession_(token);
-  if (!canEdit_(s.email)) throw new Error('You do not have permission to edit enquiries.');
-  const allowed = ['New','Contacted','In progress','Closed'];
-  if (allowed.indexOf(status) < 0) throw new Error('Invalid status.');
-  const sh = database_().getSheetByName('Enquiries');
-  const row = Number(rowNumber);
-  if (row < 2 || row > sh.getLastRow()) throw new Error('Enquiry not found.');
-  sh.getRange(row,8).setValue(status);
-  audit_(s.email,'Updated enquiry status',{row:row,status:status});
-  return true;
+function saveContactEmails(token, emails) {
+  const s=requireSession_(token);
+  if (!Array.isArray(emails)) throw new Error('Invalid email list.');
+  const clean=emails.map(x=>String(x||'').trim().toLowerCase()).filter(Boolean);
+  if (clean.length>APP.MAX_CONTACT_EMAILS) throw new Error('You can publish up to four contact email addresses.');
+  const unique=[];
+  clean.forEach(email=>{if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Invalid email address: '+email);if(unique.indexOf(email)<0)unique.push(email);});
+  PropertiesService.getScriptProperties().setProperty('TC_CONTACT_EMAILS',JSON.stringify(unique));
+  audit_(s.email,'Updated public contact emails',{count:unique.length});
+  return unique;
 }
 
-function addAuthorisedEmail(token, email, role) {
-  const s = requireSession_(token);
-  if (getRole_(s.email) !== 'Owner') throw new Error('Only the owner can manage authorised accounts.');
-  email = String(email||'').trim().toLowerCase();
-  role = role === 'Viewer' ? 'Viewer' : 'Admin';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email.');
-  const sh = database_().getSheetByName('Admins');
-  const rows = sh.getDataRange().getValues();
-  if (rows.slice(1).some(r=>String(r[0]).toLowerCase()===email)) throw new Error('That email is already listed.');
-  const activeCount = rows.slice(1).filter(r=>String(r[2]).toLowerCase()==='true').length;
-  if (activeCount >= APP.MAX_ADMINS) throw new Error('The company account limit is four authorised emails.');
-  sh.appendRow([email,role,true,new Date()]);
-  audit_(s.email,'Added authorised email',{email:email,role:role});
-  return true;
+function changeEnquiryStatus(token,rowNumber,status) {
+  const s=requireSession_(token), allowed=['New','Contacted','In progress','Closed'];
+  if(allowed.indexOf(status)<0)throw new Error('Invalid status.');
+  const sh=database_().getSheetByName('Enquiries'), row=Number(rowNumber);
+  if(row<2||row>sh.getLastRow())throw new Error('Enquiry not found.');
+  sh.getRange(row,8).setValue(status);audit_(s.email,'Updated enquiry status',{row:row,status:status});return true;
 }
-
-function setAdminActive(token, email, active) {
-  const s = requireSession_(token);
-  if (getRole_(s.email) !== 'Owner') throw new Error('Only the owner can manage authorised accounts.');
-  email = String(email||'').toLowerCase();
-  if (email === s.email && !active) throw new Error('You cannot disable your own owner account.');
-  const sh = database_().getSheetByName('Admins'), rows=sh.getDataRange().getValues();
-  for (let i=1;i<rows.length;i++) if (String(rows[i][0]).toLowerCase()===email) {
-    sh.getRange(i+1,3).setValue(!!active);
-    audit_(s.email,active?'Enabled admin email':'Disabled admin email',{email:email});
-    return true;
-  }
-  throw new Error('Account not found.');
+function logout(token) { const s=getSession_(token);if(s)audit_(s.email,'Signed out',{});CacheService.getScriptCache().remove('tc_session_'+token);return true; }
+function setPassword_(password) {
+  const salt=Utilities.getUuid()+Utilities.getUuid();
+  const props=PropertiesService.getScriptProperties();
+  props.setProperty('TC_PASSWORD_SALT',salt);props.setProperty('TC_PASSWORD_HASH',hashPassword_(password,salt));
+  if(!props.getProperty('TC_PASSWORD_VERSION'))props.setProperty('TC_PASSWORD_VERSION','1');
 }
-
-function logout(token) {
-  const s = getSession_(token);
-  if (s) audit_(s.email,'Signed out',{});
-  CacheService.getScriptCache().remove('tc_session_'+token);
-  return true;
+function hashPassword_(password,salt) {
+  const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,salt+'|'+password,Utilities.Charset.UTF_8);
+  return bytes.map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');
 }
-
-function database_() {
-  const id=PropertiesService.getScriptProperties().getProperty('TC_DATABASE_ID');
-  if (!id) throw new Error('Run setupSystem(ownerEmail) once from the Apps Script editor first.');
-  return SpreadsheetApp.openById(id);
+function constantTimeEqual_(a,b) {
+  a=String(a);b=String(b);if(a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0;
 }
-function ensureSheet_(ss,name,headers) {
-  let sh=ss.getSheetByName(name);
-  if (!sh) sh=ss.insertSheet(name);
-  if (sh.getLastRow()===0) sh.appendRow(headers);
-  sh.setFrozenRows(1);
-  return sh;
-}
-function readRows_(sh) {
-  if (!sh || sh.getLastRow()<2) return [];
-  return sh.getRange(2,1,sh.getLastRow()-1,sh.getLastColumn()).getValues();
-}
-function clean_(v,max) { return String(v||'').replace(/[<>]/g,'').trim().slice(0,max); }
-function dateText_(v) { return v instanceof Date ? v.toISOString() : String(v||''); }
-function getSession_(token) {
-  if (!token) return null;
-  try { return JSON.parse(CacheService.getScriptCache().get('tc_session_'+token)||'null'); } catch(e) { return null; }
-}
-function requireSession_(token) {
-  const s=getSession_(token);
-  if (!s || s.expires<Date.now()) throw new Error('Your session expired. Please sign in again.');
-  if (!isAuthorised_(s.email)) throw new Error('Your account is no longer authorised.');
+function getContactEmails_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('TC_CONTACT_EMAILS')||'[]').slice(0,4);}catch(e){return [];}}
+function database_(){const id=PropertiesService.getScriptProperties().getProperty('TC_DATABASE_ID');if(!id)throw new Error('Run setupSystem(ownerEmail, initialPassword) once from Apps Script.');return SpreadsheetApp.openById(id);}
+function ensureSheet_(ss,name,headers){let sh=ss.getSheetByName(name);if(!sh)sh=ss.insertSheet(name);if(sh.getLastRow()===0)sh.appendRow(headers);sh.setFrozenRows(1);return sh;}
+function readRows_(sh){if(!sh||sh.getLastRow()<2)return [];return sh.getRange(2,1,sh.getLastRow()-1,sh.getLastColumn()).getValues();}
+function clean_(v,max){return String(v||'').replace(/[<>]/g,'').trim().slice(0,max);}
+function dateText_(v){return v instanceof Date?v.toISOString():String(v||'');}
+function getSession_(token){if(!token)return null;try{return JSON.parse(CacheService.getScriptCache().get('tc_session_'+token)||'null');}catch(e){return null;}}
+function requireSession_(token){
+  const s=getSession_(token),version=PropertiesService.getScriptProperties().getProperty('TC_PASSWORD_VERSION')||'1';
+  if(!s||s.expires<Date.now()||s.passwordVersion!==version)throw new Error('Your session expired. Sign in again.');
   return s;
 }
-function isAuthorised_(email) {
-  const sh=database_().getSheetByName('Admins');
-  return readRows_(sh).some(r=>String(r[0]).toLowerCase()===email && String(r[2]).toLowerCase()==='true');
-}
-function getRole_(email) {
-  const r=readRows_(database_().getSheetByName('Admins')).find(x=>String(x[0]).toLowerCase()===email);
-  return r?String(r[1]):'';
-}
-function canEdit_(email) { return ['Owner','Admin'].indexOf(getRole_(email))>=0; }
-function audit_(email,action,details) {
-  database_().getSheetByName('Activity').appendRow([new Date(),email,action,JSON.stringify(details||{})]);
-}
+function audit_(email,action,details){database_().getSheetByName('Activity').appendRow([new Date(),email,action,JSON.stringify(details||{})]);}
